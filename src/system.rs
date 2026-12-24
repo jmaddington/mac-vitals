@@ -38,6 +38,8 @@ impl Cores {
     /// Splits the scheduler's bitmask into (all allowed cores, allowed fast cores).
     // AIDEV-NOTE: assumes slow cores have the lowest ids. True on M4 Max (ioreg cluster-type); recheck on a new chip.
     pub fn count(&self, mask: u64) -> (u32, u32) {
+        // -1, every bit set, means "all of them", so drop bits past the last real core.
+        let mask = mask & 1u64.checked_shl(self.total).map_or(u64::MAX, |bit| bit - 1);
         (mask.count_ones(), (mask >> self.slow).count_ones())
     }
 }
@@ -90,6 +92,13 @@ mod tests {
     }
 
     #[test]
+    fn minus_one_means_every_core() {
+        // What a virtual Mac on macOS 26 reports.
+        assert_eq!(Cores { total: 3, slow: 0 }.count(u64::MAX), (3, 3));
+        assert_eq!(Cores { total: 16, slow: 4 }.count(u64::MAX), (16, 12));
+    }
+
+    #[test]
     fn a_missing_sysctl_is_none_not_zero() {
         assert_eq!(sysctl_u64("kern.no_such_thing"), None);
     }
@@ -98,7 +107,7 @@ mod tests {
     fn reads_this_mac() {
         let cores = Cores::detect().unwrap();
         let (all, fast) = cores.count(allowed_core_mask().unwrap());
-        assert!(all >= 1 && all <= cores.total && fast <= cores.total - cores.slow);
+        assert!(all >= 1 && all <= cores.total && fast <= all, "{all} allowed, {fast} fast, {cores:?}");
         assert!(HeatLevel::new().unwrap().read().unwrap() <= 4);
     }
 }
