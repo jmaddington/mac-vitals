@@ -24,6 +24,10 @@ fn main() {
     let result = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["run"] => run(),
         ["now"] => now(),
+        ["--version"] => {
+            println!("mac-vitals {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         ["history"] => history(60),
         ["history", minutes] => match minutes.parse() {
             Ok(m @ 1..=43_200) => history(m),
