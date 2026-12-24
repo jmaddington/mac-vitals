@@ -1,0 +1,14 @@
+[package]
+name = "mac-vitals"
+version = "0.1.0"
+edition = "2024"
+description = "Records fans, temperatures, heat level, power, allowed cores, speed and load on an Apple Silicon Mac"
+
+[dependencies]
+# AIDEV-NOTE: exact pins; house rule is nothing published under 7 days ago (check Cargo.lock too when bumping)
+libc = "=0.2.191"
+macmon = { version = "=0.12.2", default-features = false }
+rusqlite = { version = "=0.43.0" }
+
+[profile.release]
+strip = true

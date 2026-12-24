@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>co.jmtech.mac-vitals</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__HOME__/.local/bin/mac-vitals</string>
+        <string>run</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+    <!-- Not Background: macOS starves background jobs exactly when the Mac is struggling, which is when samples matter. -->
+    <key>ProcessType</key>
+    <string>Standard</string>
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/mac-vitals.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/mac-vitals.log</string>
+</dict>
+</plist>
