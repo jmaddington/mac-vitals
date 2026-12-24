@@ -61,5 +61,7 @@ A Mac that is being held back shows `cores_avg` under the full count, or a low `
   signs, notarizes and publishes it, and refuses to publish anything that is not fully signed. The signing secrets are set
   once with `scripts/ci/set-release-secrets.sh`.
 
-Most sensors come from [macmon](https://github.com/vladkens/macmon). The licenses of everything built in are in
+## License
+
+[MIT](LICENSE). Most sensors come from [macmon](https://github.com/vladkens/macmon). The licenses of everything built in are in
 [THIRD-PARTY.txt](THIRD-PARTY.txt).

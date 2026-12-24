@@ -7,7 +7,7 @@ source scripts/lib.sh
 [[ -x dist/mac-vitals ]] || { echo "no dist/mac-vitals; build it, copy it there and run scripts/sign.sh first"; exit 1; }
 OUT=dist/release; STAGE=dist/stage/mac-vitals
 rm -rf "$OUT" dist/stage; mkdir -p "$OUT" "$STAGE"
-cp dist/mac-vitals install.sh co.jmtech.mac-vitals.plist README.md THIRD-PARTY.txt "$STAGE/"
+cp dist/mac-vitals install.sh co.jmtech.mac-vitals.plist README.md LICENSE THIRD-PARTY.txt "$STAGE/"
 # The name has no version, so releases/latest/download/ always finds it.
 ZIP="$OUT/mac-vitals-macos-arm64.zip"
 ditto -c -k --norsrc --noextattr --keepParent "$STAGE" "$ZIP"
