@@ -1,0 +1,130 @@
+name: Release
+
+# Push a tag like v0.2.0 (matching Cargo.toml, on a commit that is on main) to build, sign, notarize and publish.
+# AIDEV-NOTE: three jobs on purpose. Code from the network (crates, build scripts, tests) only runs in `build`, which has no
+#   secrets; `sign` holds the Developer ID and notary key and runs only the scripts in this repo; only `publish` can write.
+#   The secrets belong in the `release` environment, which only v* tags may use: scripts/ci/set-release-secrets.sh.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error title=Bad version::'$V' is not like 1.2.3"; exit 1; }
+          C=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
+          [[ "$V" = "$C" ]] || { echo "::error title=Version mismatch::the tag says $V, Cargo.toml says $C"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error title=Not on main::Tag a commit that is on main."; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Test and build
+        run: |
+          rustup default stable
+          cargo test --locked
+          cargo build --release --locked
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: target/release/mac-vitals
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned
+          path: ${{ runner.temp }}/unsigned
+
+      # AIDEV-NOTE: the file comes from a job that ran network code. Accept one plain arm64 program, and never run it here.
+      - name: Check what was built
+        run: |
+          set -euo pipefail
+          U="$RUNNER_TEMP/unsigned"
+          [[ "$(ls -A "$U")" = mac-vitals && -f "$U/mac-vitals" && ! -L "$U/mac-vitals" ]] || { echo "::error title=Unexpected build output::expected one file named mac-vitals"; exit 1; }
+          [[ "$(file -b "$U/mac-vitals")" = "Mach-O 64-bit executable arm64" ]] || { echo "::error title=Unexpected build output::not an arm64 program"; exit 1; }
+          mkdir dist
+          install -m 755 "$U/mac-vitals" dist/mac-vitals
+
+      - name: Import signing certificate
+        env:
+          DEVELOPER_ID_APP_P12: ${{ secrets.DEVELOPER_ID_APP_P12 }}
+          DEVELOPER_ID_APP_PASSWORD: ${{ secrets.DEVELOPER_ID_APP_PASSWORD }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: scripts/ci/import-certs.sh
+
+      # package.sh skips notarization without credentials. A release must never ship like that.
+      - name: Require full signing setup
+        run: |
+          [[ -n "${MAC_VITALS_SIGN_IDENTITY:-}" && -n "${NOTARY_KEY_PATH:-}" ]] || {
+            echo "::error title=Incomplete signing setup::Run scripts/ci/set-release-secrets.sh once. Refusing to publish an unnotarized release."
+            exit 1; }
+
+      - name: Sign, package, notarize
+        timeout-minutes: 35
+        run: |
+          scripts/sign.sh dist/mac-vitals
+          scripts/package.sh
+
+      - name: Verify
+        run: |
+          mkdir "$RUNNER_TEMP/check"
+          ditto -x -k dist/release/mac-vitals-macos-arm64.zip "$RUNNER_TEMP/check"
+          codesign --verify --strict --verbose=2 -R='anchor apple generic and notarized' --check-notarization "$RUNNER_TEMP/check/mac-vitals/mac-vitals"
+
+      - name: Clean up keychain and notary key
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/mac-vitals-signing.keychain-db" || true; rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: dist/release/*
+          retention-days: 7
+
+  publish:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+          path: release
+
+      # Never replaces a published file: a version, once out, stays what it was.
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: gh release create "v$VERSION" release/* --verify-tag --title "mac-vitals $VERSION" --generate-notes
